@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Job Recruitment & Application Tracker</title>
+  <style>
+    :root{
+      --accent:#0b74de; --muted:#6b7280; --bg:#f3f6fb; --card:#fff;
+    }
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,Arial;margin:18px;background:var(--bg);color:#0b1a2b}
+    .wrap{max-width:1050px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+    h1{margin:0;color:var(--accent);font-size:20px}
+    .sub{color:var(--muted);font-size:13px}
+    .layout{display:grid;grid-template-columns:1fr 420px;gap:16px}
+    .card{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 8px 24px rgba(12,20,40,0.06)}
+    .form-row{display:flex;gap:8px}
+    label{display:block;font-size:13px;color:#1f2937;margin-top:10px}
+    input,select,textarea,button{font-size:14px;font-family:inherit}
+    input,select,textarea{width:100%;padding:8px 10px;border:1px solid #e6eef8;border-radius:8px;background:#fff}
+    textarea{resize:vertical}
+    button{background:var(--accent);color:white;border:0;padding:9px 12px;border-radius:10px;cursor:pointer}
+    button.ghost{background:transparent;color:var(--muted);border:1px solid #e6eef8}
+    .controls{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+    .search{flex:1}
+    table{width:100%;border-collapse:collapse;margin-top:8px}
+    th,td{padding:10px;border-bottom:1px solid #f0f4f9;text-align:left;font-size:14px}
+    th{color:var(--muted);font-weight:600}
+    .badge{display:inline-block;padding:6px 8px;border-radius:999px;font-size:12px;background:#eef6ff;color:#0b5bb5}
+    .actions button{margin-right:6px;padding:6px 8px;border-radius:8px;font-size:13px}
+    .empty{padding:28px;text-align:center;color:var(--muted)}
+    @media (max-width:920px){.layout{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Job Recruitment & Application Tracker</h1>
+        <div class="sub">Insert, fetch, update, and delete job application records. Works offline using localStorage.</div>
+      </div>
+      <div class="sub" id="serviceStatus">Checking storage...</div>
+    </header>
+
+    <div class="layout">
+      <!-- LEFT: list + filters -->
+      <div class="card" id="left">
+        <div class="controls">
+          <input id="q" class="search" placeholder="Search company, role, notes..." />
+          <select id="statusFilter">
+            <option value="">All statuses</option>
+            <option>Applied</option>
+            <option>Phone Screen</option>
+            <option>Interview</option>
+            <option>Offer</option>
+            <option>Rejected</option>
+            <option>Withdrawn</option>
+          </select>
+          <button id="clearFilters" class="ghost">Clear</button>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="sub">Showing <strong id="count">0</strong> applications</div>
+          <div class="sub">Source: <strong id="source">local</strong></div>
+        </div>
+
+        <table aria-live="polite" id="jobsTable">
+          <thead>
+            <tr>
+              <th>Company / Role</th>
+              <th>Applied</th>
+              <th>Status</th>
+              <th style="width:140px">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="tbody">
+            <tr class="empty"><td colspan="4">No applications yet. Add one using the form.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- RIGHT: form -->
+      <div class="card" id="right">
+        <h3 id="formTitle">Add Application</h3>
+        <form id="form">
+          <input type="hidden" id="id" />
+
+          <label>Company
+            <input id="company" required placeholder="e.g., Acme Corp" />
+          </label>
+
+          <label>Role / Position
+            <input id="role" required placeholder="e.g., Frontend Developer" />
+          </label>
+
+          <label>Status
+            <select id="status">
+              <option>Applied</option>
+              <option>Phone Screen</option>
+              <option>Interview</option>
+              <option>Offer</option>
+              <option>Rejected</option>
+              <option>Withdrawn</option>
+            </select>
+          </label>
+
+          <div class="form-row">
+            <label style="flex:1">Applied Date
+              <input id="appliedDate" type="date" />
+            </label>
+            <label style="width:160px">Type
+              <select id="type">
+                <option>Full-time</option>
+                <option>Contract</option>
+                <option>Internship</option>
+                <option>Part-time</option>
+              </select>
+            </label>
+          </div>
+
+          <label>Location
+            <input id="location" placeholder="City, Remote, Hybrid" />
+          </label>
+
+          <label>Contact / Link
+            <input id="contact" placeholder="Recruiter email or job link" />
+          </label>
+
+          <label>Notes
+            <textarea id="notes" rows="4" placeholder="e.g., Interview scheduled, test details..."></textarea>
+          </label>
+
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button id="save">Save</button>
+            <button id="cancel" type="button" class="ghost">Reset</button>
+            <button id="export" type="button" class="ghost">Export JSON</button>
+          </div>
+
+          <p class="sub" style="margin-top:10px">This UI will attempt to use <code>/api/jobs</code>. If that fails, it stores data in your browser's <strong>localStorage</strong>.</p>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      // Config
+      const STORAGE_KEY = 'job-tracker:v1';
+      const API_BASE = '/api/jobs'; // expected server endpoint (optional)
+
+      // Elements
+      const tbody = document.getElementById('tbody');
+      const countEl = document.getElementById('count');
+      const sourceEl = document.getElementById('source');
+      const statusLabel = document.getElementById('serviceStatus');
+
+      const q = document.getElementById('q');
+      const statusFilter = document.getElementById('statusFilter');
+      const clearFilters = document.getElementById('clearFilters');
+
+      const form = document.getElementById('form');
+      const idInput = document.getElementById('id');
+      const company = document.getElementById('company');
+      const role = document.getElementById('role');
+      const status = document.getElementById('status');
+      const appliedDate = document.getElementById('appliedDate');
+      const typeEl = document.getElementById('type');
+      const locationEl = document.getElementById('location');
+      const contact = document.getElementById('contact');
+      const notes = document.getElementById('notes');
+      const formTitle = document.getElementById('formTitle');
+      const saveBtn = document.getElementById('save');
+      const cancelBtn = document.getElementById('cancel');
+      const exportBtn = document.getElementById('export');
+
+      // State
+      let jobs = [];
+      let usingServer = false;
+
+      // Helpers
+      function uid(){ return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2,8); }
+      function saveLocal(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(jobs)); }
+      function loadLocal(){ try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch(e){ return []; } }
+      function setSource(){ sourceEl.textContent = usingServer ? 'server' : 'local'; statusLabel.textContent = usingServer ? 'Connected to /api/jobs' : 'Using localStorage'; }
+
+      // Server API wrappers
+      async function apiGet(){ const r = await fetch(API_BASE); if(!r.ok) throw new Error('api get failed'); return await r.json(); }
+      async function apiPost(payload){ const r = await fetch(API_BASE, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); if(!r.ok) throw new Error('api post failed'); return await r.json(); }
+      async function apiPut(id,payload){ const r = await fetch(API_BASE + '/' + encodeURIComponent(id), {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); if(!r.ok) throw new Error('api put failed'); return await r.json(); }
+      async function apiDelete(id){ const r = await fetch(API_BASE + '/' + encodeURIComponent(id), {method:'DELETE'}); if(!(r.ok || r.status===204)) throw new Error('api delete failed'); return true; }
+
+      // Load jobs (try server, fallback to local)
+      async function loadJobs(){
+        try {
+          const data = await apiGet();
+          // normalize
+          jobs = Array.isArray(data) ? data.map(normalize) : [];
+          usingServer = true;
+          saveLocal(); // keep local copy in sync
+        } catch(e){
+          usingServer = false;
+          jobs = loadLocal().map(normalize);
+        }
+        setSource();
+        render();
+      }
+
+      function normalize(j){
+        return {
+          id: j.id || uid(),
+          company: j.company || '',
+          role: j.role || '',
+          status: j.status || 'Applied',
+          appliedDate: j.appliedDate || '',
+          type: j.type || 'Full-time',
+          location: j.location || '',
+          contact: j.contact || '',
+          notes: j.notes || ''
+        };
+      }
+
+      // Render UI
+      function render(){
+        const qv = q.value.trim().toLowerCase();
+        const sf = statusFilter.value;
+        const filtered = jobs.filter(job => {
+          if(sf && job.status !== sf) return false;
+          if(!qv) return true;
+          return [job.company, job.role, job.notes, job.contact, job.location].join(' ').toLowerCase().includes(qv);
+        }).sort((a,b)=> (b.appliedDate||'').localeCompare(a.appliedDate||'') || 0);
+
+        countEl.textContent = filtered.length;
+        tbody.innerHTML = '';
+        if(filtered.length === 0){
+          tbody.innerHTML = '<tr class="empty"><td colspan="4">No matching applications.</td></tr>';
+          return;
+        }
+
+        for(const job of filtered){
+          const tr = document.createElement('tr');
+
+          const td1 = document.createElement('td');
+          td1.innerHTML = `<strong>${escapeHtml(job.company)}</strong><div style="color:var(--muted);font-size:13px">${escapeHtml(job.role)}</div>`;
+
+          const td2 = document.createElement('td');
+          td2.textContent = job.appliedDate || '—';
+
+          const td3 = document.createElement('td');
+          td3.innerHTML = `<span class="badge">${escapeHtml(job.status)}</span><div style="font-size:12px;color:var(--muted);margin-top:6px">${escapeHtml(job.location)} • ${escapeHtml(job.type)}</div>`;
+
+          const td4 = document.createElement('td');
+          td4.className = 'actions';
+          const view = document.createElement('button');
+          view.textContent = 'View';
+          view.onclick = ()=> viewJob(job);
+
+          const edit = document.createElement('button');
+          edit.textContent = 'Edit';
+          edit.onclick = ()=> editJob(job.id);
+
+          const del = document.createElement('button');
+          del.textContent = 'Delete';
+          del.onclick = async ()=> {
+            if(!confirm(`Delete ${job.company} — ${job.role}?`)) return;
+            await removeJob(job.id);
+          };
+
+          td4.appendChild(view);
+          td4.appendChild(edit);
+          td4.appendChild(del);
+
+          tr.appendChild(td1);
+          tr.appendChild(td2);
+          tr.appendChild(td3);
+          tr.appendChild(td4);
+          tbody.appendChild(tr);
+        }
+      }
+
+      function escapeHtml(s){ if(!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+      // Actions
+      async function addJob(payload){
+        const j = normalize(payload);
+        if(usingServer){
+          try {
+            const created = await apiPost(j);
+            jobs.push(normalize(created));
+            saveLocal();
+            render();
+            return;
+          } catch(e){
+            console.warn('server add failed, switching to local', e);
+            usingServer = false;
+          }
+        }
+        jobs.push(j);
+        saveLocal();
+        render();
+      }
+
+      async function updateJob(id, payload){
+        const j = normalize({ id, ...payload });
+        if(usingServer){
+          try {
+            await apiPut(id, j);
+            await loadJobs(); // re-sync
+            return;
+          } catch(e){
+            console.warn('server update failed, updating local', e);
+            usingServer = false;
+          }
+        }
+        jobs = jobs.map(x => x.id === id ? j : x);
+        saveLocal();
+        render();
+      }
+
+      async function removeJob(id){
+        if(usingServer){
+          try {
+            await apiDelete(id);
+            jobs = jobs.filter(x => x.id !== id);
+            saveLocal();
+            render();
+            return;
+          } catch(e){
+            console.warn('server delete failed, switching to local', e);
+            usingServer = false;
+          }
+        }
+        jobs = jobs.filter(x => x.id !== id);
+        saveLocal();
+        render();
+      }
+
+      function viewJob(job){
+        const lines = [
+          `Company: ${job.company}`,
+          `Role: ${job.role}`,
+          `Status: ${job.status}`,
+          `Applied: ${job.appliedDate || '—'}`,
+          `Type: ${job.type}`,
+          `Location: ${job.location || '—'}`,
+          `Contact: ${job.contact || '—'}`,
+          '',
+          'Notes:',
+          job.notes || '—'
+        ].join('\\n');
+        alert(lines);
+      }
+
+      function editJob(id){
+        const j = jobs.find(x => x.id === id);
+        if(!j) return;
+        idInput.value = j.id;
+        company.value = j.company;
+        role.value = j.role;
+        status.value = j.status;
+        appliedDate.value = j.appliedDate;
+        typeEl.value = j.type;
+        locationEl.value = j.location;
+        contact.value = j.contact;
+        notes.value = j.notes;
+        formTitle.textContent = 'Edit Application';
+        saveBtn.textContent = 'Update';
+        window.scrollTo({top:0,behavior:'smooth'});
+      }
+
+      // Form submit
+      form.addEventListener('submit', async function(e){
+        e.preventDefault();
+        const payload = {
+          company: company.value.trim(),
+          role: role.value.trim(),
+          status: status.value,
+          appliedDate: appliedDate.value || '',
+          type: typeEl.value,
+          location: locationEl.value.trim(),
+          contact: contact.value.trim(),
+          notes: notes.value.trim()
+        };
+
+        const existingId = idInput.value;
+        if(existingId){
+          await updateJob(existingId, payload);
+        } else {
+          await addJob({ id: uid(), ...payload });
+        }
+        resetForm();
+      });
+
+      function resetForm(){
+        form.reset();
+        idInput.value = '';
+        formTitle.textContent = 'Add Application';
+        saveBtn.textContent = 'Save';
+      }
+
+      cancel
